@@ -9,32 +9,45 @@ import '../../../core/utils/formatters.dart';
 import '../../../shared/models/gold_price.dart';
 import '../../../shared/widgets/pixel_image.dart';
 import '../../../shared/widgets/price_card.dart';
+import '../../alarms/data/alarm_repository.dart';
+import '../../alarms/presentation/alarm_form_dialog.dart';
+import '../../history/data/historical_gold_repository.dart';
+import '../../history/presentation/historical_gold_chart_section.dart';
 import '../data/gold_repository.dart';
 
 class DashboardPage extends StatefulWidget {
   const DashboardPage({
     super.key,
     required this.repository,
+    required this.historyRepository,
+    this.alarmRepository,
     this.autoRefresh = true,
   });
 
   final GoldRepository repository;
+  final HistoricalGoldRepository historyRepository;
+  final AlarmRepository? alarmRepository;
   final bool autoRefresh;
 
   @override
   State<DashboardPage> createState() => _DashboardPageState();
 }
 
-class _DashboardPageState extends State<DashboardPage> {
+class _DashboardPageState extends State<DashboardPage>
+    with WidgetsBindingObserver {
   static const _interval = Duration(seconds: 60);
 
   Timer? _timer;
+  Future<void>? _activeRefresh;
   bool _loading = true;
   String? _error;
+  String? _alarmError;
+  DateTime? _lastCheckedAt;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _refresh();
     if (widget.autoRefresh) {
       _timer = Timer.periodic(_interval, (_) => _refresh());
@@ -43,18 +56,57 @@ class _DashboardPageState extends State<DashboardPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     super.dispose();
   }
 
-  Future<void> _refresh() async {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && widget.autoRefresh) {
+      _refresh();
+    }
+  }
+
+  Future<void> _refresh() {
+    final activeRefresh = _activeRefresh;
+    if (activeRefresh != null) return activeRefresh;
+
+    final refresh = _performRefresh();
+    _activeRefresh = refresh;
+    return refresh.whenComplete(() {
+      if (identical(_activeRefresh, refresh)) {
+        _activeRefresh = null;
+      }
+    });
+  }
+
+  Future<void> _performRefresh() async {
     if (mounted) setState(() => _loading = true);
     final error = await widget.repository.refresh();
+    final latest = widget.repository.last;
+    if (error == null && latest != null) {
+      await widget.alarmRepository?.checkPrice(latest);
+    }
     if (!mounted) return;
     setState(() {
       _loading = false;
       _error = error;
+      _alarmError = widget.alarmRepository?.notificationError;
+      _lastCheckedAt = DateTime.now();
     });
+  }
+
+  Future<void> _createAlarm() async {
+    final alarmRepository = widget.alarmRepository;
+    if (alarmRepository == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Alarm servisi kullanılamıyor.')),
+      );
+      return;
+    }
+    await showAlarmFormDialog(context, alarmRepository);
+    if (mounted) setState(() {});
   }
 
   double _percent(double change, double previous) {
@@ -82,9 +134,11 @@ class _DashboardPageState extends State<DashboardPage> {
             else ...[
               if (latest.isMock) const _Badge('DEMO VERİ · gerçek fiyat değil'),
               if (_error != null)
+                _Notice(icon: Icons.cloud_off_rounded, text: _error!),
+              if (_alarmError != null)
                 _Notice(
-                  icon: Icons.cloud_off_rounded,
-                  text: '$_error Son geçerli fiyat gösteriliyor.',
+                  icon: Icons.notifications_off_outlined,
+                  text: _alarmError!,
                 ),
               if (_error == null && repository.isStale)
                 _Notice(
@@ -96,16 +150,17 @@ class _DashboardPageState extends State<DashboardPage> {
               const SizedBox(height: 16),
               ..._cards(latest, history),
               const SizedBox(height: 16),
-              _InfoCard(latest: latest, loading: _loading),
+              HistoricalGoldChartSection(repository: widget.historyRepository),
+              const SizedBox(height: 16),
+              _InfoCard(
+                latest: latest,
+                loading: _loading,
+                lastCheckedAt: _lastCheckedAt,
+                activeAlarmCount: widget.alarmRepository?.activeCount ?? 0,
+              ),
               const SizedBox(height: 16),
               FilledButton.icon(
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Alarm oluşturma yakında eklenecek.'),
-                    ),
-                  );
-                },
+                onPressed: _createAlarm,
                 icon: const PixelImage(AppAssets.bell, width: 24, height: 24),
                 label: const Text('Alarm oluştur'),
               ),
@@ -274,10 +329,17 @@ class _Badge extends StatelessWidget {
 }
 
 class _InfoCard extends StatelessWidget {
-  const _InfoCard({required this.latest, required this.loading});
+  const _InfoCard({
+    required this.latest,
+    required this.loading,
+    required this.lastCheckedAt,
+    required this.activeAlarmCount,
+  });
 
   final GoldPrice latest;
   final bool loading;
+  final DateTime? lastCheckedAt;
+  final int activeAlarmCount;
 
   @override
   Widget build(BuildContext context) {
@@ -300,12 +362,17 @@ class _InfoCard extends StatelessWidget {
           _InfoRow(label: 'Kaynak', value: latest.source),
           const SizedBox(height: 8),
           _InfoRow(
-            label: 'Kontrol',
-            value: loading ? 'Yenileniyor…' : 'Dakikada bir',
+            label: 'Son kontrol',
+            value: loading
+                ? 'Yenileniyor…'
+                : lastCheckedAt == null
+                ? '—'
+                : Formatters.dateTime(lastCheckedAt!.toLocal()),
           ),
           const SizedBox(height: 8),
-          // Alarm sistemi Faz 3'te gelecek; şimdilik sabit 0.
-          const _InfoRow(label: 'Aktif alarm', value: '0'),
+          const _InfoRow(label: 'Otomatik kontrol', value: 'Dakikada bir'),
+          const SizedBox(height: 8),
+          _InfoRow(label: 'Aktif alarm', value: activeAlarmCount.toString()),
         ],
       ),
     );

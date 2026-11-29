@@ -24,8 +24,9 @@ class GoldPrice {
   });
 }
 
-/// Fiyat geçmişindeki tek bir ölçüm noktası.
+/// Fiyat geçmişindeki tek bir cihaz ölçümü.
 class PricePoint {
+  /// Uygulamanın fiyatı aldığı yerel zaman.
   final DateTime time;
   final double buy;
   final double sell;

@@ -4,9 +4,11 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/constants/app_assets.dart';
 import 'core/theme/app_theme.dart';
 import 'shared/widgets/pixel_image.dart';
+import 'features/alarms/data/alarm_repository.dart';
 import 'features/alarms/presentation/alarms_page.dart';
 import 'features/dashboard/data/gold_repository.dart';
 import 'features/dashboard/presentation/dashboard_page.dart';
+import 'features/history/data/historical_gold_repository.dart';
 import 'features/history/presentation/history_page.dart';
 import 'features/settings/presentation/settings_page.dart';
 
@@ -14,10 +16,14 @@ class GoldieApp extends StatelessWidget {
   const GoldieApp({
     super.key,
     required this.repository,
+    required this.historyRepository,
+    this.alarmRepository,
     this.autoRefresh = true,
   });
 
   final GoldRepository repository;
+  final AlarmRepository? alarmRepository;
+  final HistoricalGoldRepository historyRepository;
   final bool autoRefresh;
 
   @override
@@ -30,7 +36,12 @@ class GoldieApp extends StatelessWidget {
       locale: const Locale('tr', 'TR'),
       supportedLocales: const [Locale('tr', 'TR')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      home: HomeShell(repository: repository, autoRefresh: autoRefresh),
+      home: HomeShell(
+        repository: repository,
+        historyRepository: historyRepository,
+        alarmRepository: alarmRepository,
+        autoRefresh: autoRefresh,
+      ),
     );
   }
 }
@@ -41,10 +52,14 @@ class HomeShell extends StatefulWidget {
   const HomeShell({
     super.key,
     required this.repository,
+    required this.historyRepository,
+    this.alarmRepository,
     this.autoRefresh = true,
   });
 
   final GoldRepository repository;
+  final AlarmRepository? alarmRepository;
+  final HistoricalGoldRepository historyRepository;
   final bool autoRefresh;
 
   @override
@@ -56,18 +71,24 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = <Widget>[
-      DashboardPage(
-        repository: widget.repository,
-        autoRefresh: widget.autoRefresh,
-      ),
-      const AlarmsPage(),
-      const HistoryPage(),
-      const SettingsPage(),
-    ];
-
     return Scaffold(
-      body: IndexedStack(index: _index, children: pages),
+      body: AnimatedBuilder(
+        animation: widget.repository,
+        builder: (context, _) {
+          final pages = <Widget>[
+            DashboardPage(
+              repository: widget.repository,
+              historyRepository: widget.historyRepository,
+              alarmRepository: widget.alarmRepository,
+              autoRefresh: widget.autoRefresh,
+            ),
+            AlarmsPage(repository: widget.alarmRepository),
+            HistoryPage(repository: widget.historyRepository),
+            SettingsPage(alarmRepository: widget.alarmRepository),
+          ];
+          return IndexedStack(index: _index, children: pages);
+        },
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
         onDestinationSelected: (i) => setState(() => _index = i),
