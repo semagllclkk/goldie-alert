@@ -53,6 +53,7 @@ void main() {
     await tester.pumpWidget(const GoldieApp());
     await tester.pump();
 
+    expect(find.bySemanticsLabel('Goldie Alert'), findsOneWidget);
     expect(find.text('Kuyumcu alış (sen satarken)'), findsOneWidget);
     expect(find.text('Kuyumcu satış (sen alırken)'), findsOneWidget);
     expect(find.text('DEMO VERİ · gerçek fiyat değil'), findsOneWidget);

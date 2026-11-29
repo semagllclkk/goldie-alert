@@ -5,6 +5,8 @@ class AppAssets {
 
   static const _dir = 'assets/images';
 
+  static const logo = '$_dir/goldie_alert_logo.png';
+  static const home = '$_dir/home_icon_pixel.png';
   static const mascot = '$_dir/01_goldie_mascot.png';
   static const goldCoin = '$_dir/02_gold_coin.png';
   static const coinStack = '$_dir/03_stack_of_coins.png';

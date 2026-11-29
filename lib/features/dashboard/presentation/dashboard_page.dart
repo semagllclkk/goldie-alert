@@ -105,30 +105,17 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Row(
+    return const Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        PixelImage(AppAssets.mascot, width: 60, height: 60),
-        SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Goldie Alert',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTextStyles.appTitle,
-              ),
-              SizedBox(height: 4),
-              Text(
-                'Bugünün altın takibi',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTextStyles.subtitle,
-              ),
-            ],
-          ),
+        PixelImage(
+          AppAssets.logo,
+          width: 280,
+          height: 68,
+          semanticLabel: 'Goldie Alert',
         ),
+        SizedBox(height: 4),
+        Text('Bugünün altın takibi', style: AppTextStyles.subtitle),
       ],
     );
   }
@@ -169,7 +156,9 @@ class _InfoCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.pinkPrimary.withValues(alpha: 0.25)),
+        border: Border.all(
+          color: AppColors.pinkPrimary.withValues(alpha: 0.25),
+        ),
       ),
       child: Column(
         children: [

@@ -55,8 +55,8 @@ class _HomeShellState extends State<HomeShell> {
         onDestinationSelected: (i) => setState(() => _index = i),
         destinations: const [
           NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home_rounded),
+            icon: _NavIcon(AppAssets.home, selected: false),
+            selectedIcon: _NavIcon(AppAssets.home, selected: true),
             label: 'Ana sayfa',
           ),
           NavigationDestination(
