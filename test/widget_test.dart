@@ -280,6 +280,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(
+      tester.widget<MaterialApp>(find.byType(MaterialApp)).title,
+      'Goldie Alert',
+    );
     final logo = find.bySemanticsLabel('Goldie Alert');
     expect(logo, findsOneWidget);
     expect(tester.getRect(logo).center.dx, closeTo(180, 1));

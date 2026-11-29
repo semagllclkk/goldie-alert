@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.example" "\0"
-            VALUE "FileDescription", "goldie_alert" "\0"
+            VALUE "FileDescription", "Goldie Alert" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "goldie_alert" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.example. All rights reserved." "\0"
             VALUE "OriginalFilename", "goldie_alert.exe" "\0"
-            VALUE "ProductName", "goldie_alert" "\0"
+            VALUE "ProductName", "Goldie Alert" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END
