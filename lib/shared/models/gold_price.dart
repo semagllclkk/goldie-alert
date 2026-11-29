@@ -1,5 +1,4 @@
-/// Uygulamanın standart fiyat modeli. İleride gerçek API'den gelen veri de
-/// bu modele dönüştürülecek (Faz 2).
+/// Uygulamanın standart fiyat modeli. Gerçek API yanıtları bu modele dönüştürülür.
 ///
 /// [buyPrice]  = kuyumcu alış fiyatı  (sen altını satarken)
 /// [sellPrice] = kuyumcu satış fiyatı (sen altını alırken)
@@ -31,9 +30,5 @@ class PricePoint {
   final double buy;
   final double sell;
 
-  const PricePoint({
-    required this.time,
-    required this.buy,
-    required this.sell,
-  });
+  const PricePoint({required this.time, required this.buy, required this.sell});
 }

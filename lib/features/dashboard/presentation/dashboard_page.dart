@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_assets.dart';
@@ -7,96 +9,161 @@ import '../../../core/utils/formatters.dart';
 import '../../../shared/models/gold_price.dart';
 import '../../../shared/widgets/pixel_image.dart';
 import '../../../shared/widgets/price_card.dart';
-import '../data/mock_gold_repository.dart';
+import '../data/gold_repository.dart';
 
 class DashboardPage extends StatefulWidget {
   const DashboardPage({
     super.key,
-    this.repository = const MockGoldRepository(),
+    required this.repository,
+    this.autoRefresh = true,
   });
 
-  final MockGoldRepository repository;
+  final GoldRepository repository;
+  final bool autoRefresh;
 
   @override
   State<DashboardPage> createState() => _DashboardPageState();
 }
 
 class _DashboardPageState extends State<DashboardPage> {
-  late final List<PricePoint> _history;
+  static const _interval = Duration(seconds: 60);
+
+  Timer? _timer;
+  bool _loading = true;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    // Geçmiş bir kez üretilir; ekran yeniden çizilince saatler kaymasın.
-    _history = widget.repository.history();
+    _refresh();
+    if (widget.autoRefresh) {
+      _timer = Timer.periodic(_interval, (_) => _refresh());
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    if (mounted) setState(() => _loading = true);
+    final error = await widget.repository.refresh();
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _error = error;
+    });
   }
 
   double _percent(double change, double previous) {
-    // Referans fiyat sıfır veya geçersizse yüzde hesaplanmaz.
     if (previous <= 0) return 0;
     return change / previous * 100;
   }
 
   @override
   Widget build(BuildContext context) {
-    final lastPoint = _history.last;
-    final prevPoint = _history[_history.length - 2];
-    final latest = widget.repository.toPrice(lastPoint);
-
-    final buyChange = lastPoint.buy - prevPoint.buy;
-    final sellChange = lastPoint.sell - prevPoint.sell;
+    final repository = widget.repository;
+    final latest = repository.last;
+    final history = repository.history;
 
     return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-        children: [
-          const _Header(),
-          const SizedBox(height: 14),
-          if (latest.isMock) const _DemoBadge(),
-          const SizedBox(height: 16),
-          PriceCard(
-            title: 'Gram altın · Kuyumcu alış',
-            subtitle: 'Kuyumcu alış (sen satarken)',
-            price: latest.buyPrice,
-            change: buyChange,
-            changePercent: _percent(buyChange, prevPoint.buy),
-            series: _history.map((p) => p.buy).toList(),
-            tint: AppColors.pinkSoft,
-          ),
-          const SizedBox(height: 16),
-          PriceCard(
-            title: 'Gram altın · Kuyumcu satış',
-            subtitle: 'Kuyumcu satış (sen alırken)',
-            price: latest.sellPrice,
-            change: sellChange,
-            changePercent: _percent(sellChange, prevPoint.sell),
-            series: _history.map((p) => p.sell).toList(),
-            tint: AppColors.cream,
-          ),
-          const SizedBox(height: 16),
-          _InfoCard(latest: latest),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Alarm oluşturma yakında eklenecek.'),
+      child: RefreshIndicator(
+        onRefresh: _refresh,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          children: [
+            const _Header(),
+            const SizedBox(height: 14),
+            if (latest == null)
+              _EmptyState(loading: _loading, error: _error, onRetry: _refresh)
+            else ...[
+              if (latest.isMock) const _Badge('DEMO VERİ · gerçek fiyat değil'),
+              if (_error != null)
+                _Notice(
+                  icon: Icons.cloud_off_rounded,
+                  text: '$_error Son geçerli fiyat gösteriliyor.',
                 ),
-              );
-            },
-            icon: const Icon(Icons.notifications_active_rounded),
-            label: const Text('Alarm oluştur'),
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            'Bu uygulama yatırım tavsiyesi vermez. Alım satım yapmadan önce '
-            'kuyumcudaki veya işlem yapacağın platformdaki fiyatı kontrol et.',
+              if (_error == null && repository.isStale)
+                _Notice(
+                  icon: Icons.schedule_rounded,
+                  text:
+                      'Veri eski olabilir. Son güncelleme: '
+                      '${Formatters.dateTime(latest.fetchedAt.toLocal())}',
+                ),
+              const SizedBox(height: 16),
+              ..._cards(latest, history),
+              const SizedBox(height: 16),
+              _InfoCard(latest: latest, loading: _loading),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: () {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Alarm oluşturma yakında eklenecek.'),
+                    ),
+                  );
+                },
+                icon: const PixelImage(AppAssets.bell, width: 24, height: 24),
+                label: const Text('Alarm oluştur'),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'Bu uygulama yatırım tavsiyesi vermez. Fiyatlar piyasa referansıdır '
+                've kuyumcu tabelasından farklı olabilir. Alım satım yapmadan önce '
+                'işlem yapacağın yerdeki fiyatı kontrol et.',
+                textAlign: TextAlign.center,
+                style: AppTextStyles.caption,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _cards(GoldPrice latest, List<PricePoint> history) {
+    final hasPrevious = history.length >= 2;
+    final previous = hasPrevious ? history[history.length - 2] : null;
+    final buyChange = previous == null ? 0.0 : latest.buyPrice - previous.buy;
+    final sellChange = previous == null
+        ? 0.0
+        : latest.sellPrice - previous.sell;
+
+    return [
+      PriceCard(
+        title: 'Gram altın · Kuyumcu alış',
+        subtitle: 'Kuyumcu alış (sen satarken)',
+        price: latest.buyPrice,
+        change: buyChange,
+        changePercent: previous == null ? 0 : _percent(buyChange, previous.buy),
+        series: history.map((point) => point.buy).toList(),
+        tint: AppColors.pinkSoft,
+      ),
+      const SizedBox(height: 16),
+      PriceCard(
+        title: 'Gram altın · Kuyumcu satış',
+        subtitle: 'Kuyumcu satış (sen alırken)',
+        price: latest.sellPrice,
+        change: sellChange,
+        changePercent: previous == null
+            ? 0
+            : _percent(sellChange, previous.sell),
+        series: history.map((point) => point.sell).toList(),
+        tint: AppColors.cream,
+      ),
+      if (!hasPrevious)
+        const Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: Text(
+            'Değişim ve grafik, ikinci ölçümden sonra görünür.',
             textAlign: TextAlign.center,
             style: AppTextStyles.caption,
           ),
-        ],
-      ),
-    );
+        ),
+    ];
   }
 }
 
@@ -106,7 +173,7 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         PixelImage(
           AppAssets.logo,
@@ -115,15 +182,80 @@ class _Header extends StatelessWidget {
           semanticLabel: 'Goldie Alert',
         ),
         SizedBox(height: 4),
-        Text('Bugünün altın takibi', style: AppTextStyles.subtitle),
+        Text(
+          'Bugünün altın takibi',
+          textAlign: TextAlign.center,
+          style: AppTextStyles.subtitle,
+        ),
       ],
     );
   }
 }
 
 /// Fiyatların gerçek olmadığını açıkça belirten rozet.
-class _DemoBadge extends StatelessWidget {
-  const _DemoBadge();
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({
+    required this.loading,
+    required this.error,
+    required this.onRetry,
+  });
+
+  final bool loading;
+  final String? error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 48),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    return Column(
+      children: [
+        _Notice(
+          icon: Icons.cloud_off_rounded,
+          text: error ?? 'Fiyat alınamadı.',
+        ),
+        const SizedBox(height: 12),
+        FilledButton(onPressed: onRetry, child: const Text('Tekrar dene')),
+      ],
+    );
+  }
+}
+
+class _Notice extends StatelessWidget {
+  const _Notice({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.lavender,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: AppColors.textPrimary),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: AppTextStyles.body)),
+        ],
+      ),
+    );
+  }
+}
+
+class _Badge extends StatelessWidget {
+  const _Badge(this.text);
+
+  final String text;
 
   @override
   Widget build(BuildContext context) {
@@ -135,19 +267,17 @@ class _DemoBadge extends StatelessWidget {
           color: AppColors.lavender,
           borderRadius: BorderRadius.circular(999),
         ),
-        child: const Text(
-          'DEMO VERİ · gerçek fiyat değil',
-          style: AppTextStyles.badge,
-        ),
+        child: Text(text, style: AppTextStyles.badge),
       ),
     );
   }
 }
 
 class _InfoCard extends StatelessWidget {
-  const _InfoCard({required this.latest});
+  const _InfoCard({required this.latest, required this.loading});
 
   final GoldPrice latest;
+  final bool loading;
 
   @override
   Widget build(BuildContext context) {
@@ -164,10 +294,15 @@ class _InfoCard extends StatelessWidget {
         children: [
           _InfoRow(
             label: 'Son güncelleme',
-            value: Formatters.dateTime(latest.fetchedAt),
+            value: Formatters.dateTime(latest.fetchedAt.toLocal()),
           ),
           const SizedBox(height: 8),
           _InfoRow(label: 'Kaynak', value: latest.source),
+          const SizedBox(height: 8),
+          _InfoRow(
+            label: 'Kontrol',
+            value: loading ? 'Yenileniyor…' : 'Dakikada bir',
+          ),
           const SizedBox(height: 8),
           // Alarm sistemi Faz 3'te gelecek; şimdilik sabit 0.
           const _InfoRow(label: 'Aktif alarm', value: '0'),

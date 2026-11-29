@@ -5,12 +5,20 @@ import 'core/constants/app_assets.dart';
 import 'core/theme/app_theme.dart';
 import 'shared/widgets/pixel_image.dart';
 import 'features/alarms/presentation/alarms_page.dart';
+import 'features/dashboard/data/gold_repository.dart';
 import 'features/dashboard/presentation/dashboard_page.dart';
 import 'features/history/presentation/history_page.dart';
 import 'features/settings/presentation/settings_page.dart';
 
 class GoldieApp extends StatelessWidget {
-  const GoldieApp({super.key});
+  const GoldieApp({
+    super.key,
+    required this.repository,
+    this.autoRefresh = true,
+  });
+
+  final GoldRepository repository;
+  final bool autoRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -22,7 +30,7 @@ class GoldieApp extends StatelessWidget {
       locale: const Locale('tr', 'TR'),
       supportedLocales: const [Locale('tr', 'TR')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      home: const HomeShell(),
+      home: HomeShell(repository: repository, autoRefresh: autoRefresh),
     );
   }
 }
@@ -30,7 +38,14 @@ class GoldieApp extends StatelessWidget {
 /// Alt navigasyonlu ana iskelet. Sekmeler arasında geçince sayfaların
 /// durumu kaybolmasın diye IndexedStack kullanılır.
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key});
+  const HomeShell({
+    super.key,
+    required this.repository,
+    this.autoRefresh = true,
+  });
+
+  final GoldRepository repository;
+  final bool autoRefresh;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -39,17 +54,20 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
 
-  static const _pages = <Widget>[
-    DashboardPage(),
-    AlarmsPage(),
-    HistoryPage(),
-    SettingsPage(),
-  ];
-
   @override
   Widget build(BuildContext context) {
+    final pages = <Widget>[
+      DashboardPage(
+        repository: widget.repository,
+        autoRefresh: widget.autoRefresh,
+      ),
+      const AlarmsPage(),
+      const HistoryPage(),
+      const SettingsPage(),
+    ];
+
     return Scaffold(
-      body: IndexedStack(index: _index, children: _pages),
+      body: IndexedStack(index: _index, children: pages),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
         onDestinationSelected: (i) => setState(() => _index = i),
@@ -62,7 +80,7 @@ class _HomeShellState extends State<HomeShell> {
           NavigationDestination(
             icon: _NavIcon(AppAssets.bell, selected: false),
             selectedIcon: _NavIcon(AppAssets.bell, selected: true),
-            label: 'Alarmlar',
+            label: 'Bildirimler',
           ),
           NavigationDestination(
             icon: _NavIcon(AppAssets.chartUp, selected: false),

@@ -9,7 +9,7 @@ class AlarmsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const PlaceholderPage(
-      title: 'Alarmlar',
+      title: 'Bildirimler',
       message: 'Hedef fiyat ve yüzde değişim alarmların burada listelenecek.',
       imageAsset: AppAssets.bell,
     );

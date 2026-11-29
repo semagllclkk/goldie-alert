@@ -1,9 +1,38 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+
 import 'package:goldie_alert/app.dart';
+import 'package:goldie_alert/core/constants/app_assets.dart';
 import 'package:goldie_alert/core/utils/formatters.dart';
+import 'package:goldie_alert/features/dashboard/data/gold_price_provider.dart';
+import 'package:goldie_alert/features/dashboard/data/gold_repository.dart';
 import 'package:goldie_alert/features/dashboard/data/mock_gold_repository.dart';
+import 'package:goldie_alert/shared/models/gold_price.dart';
+import 'package:goldie_alert/shared/widgets/placeholder_page.dart';
+
+class _FakeProvider implements GoldPriceProvider {
+  _FakeProvider({this.error, this.fetchedAt});
+
+  final String? error;
+  final DateTime? fetchedAt;
+
+  @override
+  Future<GoldPrice> fetch() async {
+    if (error != null) {
+      throw GoldPriceException(error!, debugDetail: 'test provider failure');
+    }
+
+    return GoldPrice(
+      symbol: 'GRAM_GOLD',
+      buyPrice: 6500,
+      sellPrice: 6510,
+      currency: 'TRY',
+      source: 'Test kaynağı',
+      fetchedAt: fetchedAt ?? DateTime(2026, 11, 28, 12),
+    );
+  }
+}
 
 void main() {
   setUpAll(() async {
@@ -42,7 +71,38 @@ void main() {
     });
   });
 
-  testWidgets('Ana ekran alış ve satış kartlarını ve demo rozetini gösterir', (
+  group('GoldRepository', () {
+    test('başarılı çekimde son fiyatı ve geçmişi tutar', () async {
+      final repository = GoldRepository(_FakeProvider());
+
+      expect(await repository.refresh(), isNull);
+      expect(repository.last?.buyPrice, 6500);
+      expect(repository.history, hasLength(1));
+    });
+
+    test('hata olursa mesaj döner ve son fiyat boş kalır', () async {
+      final repository = GoldRepository(
+        _FakeProvider(error: 'Fiyat alınamadı.'),
+      );
+
+      expect(await repository.refresh(), 'Fiyat alınamadı.');
+      expect(repository.last, isNull);
+    });
+
+    test('eski fiyatı tespit eder', () async {
+      final fetchedAt = DateTime(2026, 11, 28, 12);
+      final repository = GoldRepository(
+        _FakeProvider(fetchedAt: fetchedAt),
+        now: () => fetchedAt.add(const Duration(hours: 1)),
+      );
+
+      await repository.refresh();
+
+      expect(repository.isStale, isTrue);
+    });
+  });
+
+  testWidgets('Ana ekran fiyatları, logoyu ve bildirimler sekmesini gösterir', (
     tester,
   ) async {
     // Gerçekçi bir telefon boyutu: 360x800 mantıksal piksel.
@@ -50,13 +110,57 @@ void main() {
     tester.view.devicePixelRatio = 3.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(const GoldieApp());
-    await tester.pump();
+    await tester.pumpWidget(
+      GoldieApp(
+        repository: GoldRepository(_FakeProvider()),
+        autoRefresh: false,
+      ),
+    );
+    await tester.pumpAndSettle();
 
-    expect(find.bySemanticsLabel('Goldie Alert'), findsOneWidget);
+    final logo = find.bySemanticsLabel('Goldie Alert');
+    expect(logo, findsOneWidget);
+    expect(tester.getRect(logo).center.dx, closeTo(180, 1));
     expect(find.text('Kuyumcu alış (sen satarken)'), findsOneWidget);
     expect(find.text('Kuyumcu satış (sen alırken)'), findsOneWidget);
-    expect(find.text('DEMO VERİ · gerçek fiyat değil'), findsOneWidget);
-    expect(find.text('Alarmlar'), findsOneWidget); // alt navigasyon
+    expect(find.text('Bildirimler'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('Test kaynağı'), 200);
+    expect(find.text('Test kaynağı'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('Alarm oluştur'), 200);
+    final alarmButton = find.widgetWithText(FilledButton, 'Alarm oluştur');
+    final alarmImage = find.descendant(
+      of: alarmButton,
+      matching: find.byType(Image),
+    );
+    expect(alarmImage, findsOneWidget);
+    final image = tester.widget<Image>(alarmImage);
+    expect((image.image as AssetImage).assetName, AppAssets.bell);
+
+    await tester.tap(find.text('Bildirimler'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(PlaceholderPage),
+        matching: find.text('Bildirimler'),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Fiyat alınamazsa hata ve tekrar dene butonu gösterilir', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      GoldieApp(
+        repository: GoldRepository(_FakeProvider(error: 'Fiyat alınamadı.')),
+        autoRefresh: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Fiyat alınamadı.'), findsOneWidget);
+    expect(find.text('Tekrar dene'), findsOneWidget);
   });
 }
